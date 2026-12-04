@@ -1,0 +1,51 @@
+name: build
+
+# .NET Framework 4.8 版。ビルドとテストは Windows ランナーで行う。
+# 配布物は SymplyStamp.exe + SymplyStamp.Core.dll のみ（ランタイムは Windows 標準の
+# .NET Framework 4.8 を使うため同梱しない）。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Build app (Release, net48)
+        run: >
+          dotnet build src/SymplyStamp/SymplyStamp.csproj -c Release
+          -p:DebugType=None -p:DebugSymbols=false
+          -o publish-folder
+      - name: Upload app artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: symplystamp-net48
+          path: |
+            publish-folder/SymplyStamp.exe
+            publish-folder/SymplyStamp.Core.dll
+          retention-days: 30
+          if-no-files-found: error
+      - name: Smoke test (launch app, stays alive 10s)
+        shell: pwsh
+        run: |
+          $p = Start-Process ./publish-folder/SymplyStamp.exe -PassThru
+          Start-Sleep -Seconds 10
+          if ($p.HasExited) { throw "SymplyStamp exited early (exit code $($p.ExitCode))" }
+          Stop-Process -Id $p.Id -Force
+          Write-Host 'smoke test passed: app stayed alive for 10s'
+
+  core-tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Run SymplyStamp.Core tests
+        run: dotnet run --project tests/SymplyStamp.Core.Tests -c Release
