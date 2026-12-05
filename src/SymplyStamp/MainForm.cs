@@ -4,7 +4,8 @@ namespace SymplyStamp;
 
 /// <summary>
 /// SymplyStamp のメイン画面（1画面完結）。
-/// 上 = Source（基準日時のスポイト）、中 = 適用オプション、下 = Target（D&D で即適用）とログ。
+/// 上 = Source（基準日時のスポイト）、中 = 適用オプション、
+/// 下 = Target（ドロップで一覧に追加し、「変更する」で適用）と結果表示。
 /// </summary>
 public sealed class MainForm : Form
 {
@@ -17,23 +18,43 @@ public sealed class MainForm : Form
     private readonly CheckBox _chkAccess = new();
     private readonly TextBox _nameText = new();
     private readonly Label _sourceInfo = new();
-    private readonly ListBox _log = new();
+    private readonly DataGridView _grid = new();
+    private readonly Button _applyButton = new();
+    private readonly Button _clearButton = new();
     private readonly Button _undoButton = new();
     private readonly Label _status = new();
 
     private readonly StampSettings _settings = StampSettings.Load(StampSettings.DefaultPath);
     private readonly UndoStore _undo = new();
+    private readonly List<TargetRow> _targets = new();
     private FileTimes? _sourceTimes;
     private bool _baseSet;
     private bool _updating; // プログラム側の変更でイベントが連鎖しないようにする
 
     private const string TimeFormat = "yyyy/MM/dd HH:mm:ss";
 
+    /// <summary>Target 一覧の1行分。</summary>
+    private sealed class TargetRow
+    {
+        public TargetRow(string path, FileTimes before, DataGridViewRow gridRow)
+        {
+            Path = path;
+            Before = before;
+            GridRow = gridRow;
+        }
+
+        public string Path { get; }
+        public FileTimes Before { get; set; }
+        public bool Applied { get; set; }
+        public DataGridViewRow GridRow { get; }
+    }
+
     public MainForm()
     {
         Text = "SymplyStamp";
-        ClientSize = new Size(464, 430);
-        MinimumSize = new Size(440, 400);
+        ClientSize = new Size(780, 720);
+        MinimumSize = new Size(660, 580);
+        AutoScaleMode = AutoScaleMode.Dpi;
         Font = new Font("Yu Gothic UI", 9f);
         BuildLayout();
         LoadSettings();
@@ -134,20 +155,22 @@ public sealed class MainForm : Form
             chk.AutoSize = true;
             bar.Controls.Add(chk);
         }
+        _chkAccess.CheckedChanged += (_, _) => UpdateAccessColumnVisibility();
         return bar;
     }
 
     private GroupBox BuildTargetGroup()
     {
-        var group = new GroupBox { Text = "Target（ドロップで即適用）", Dock = DockStyle.Fill };
+        var group = new GroupBox { Text = "Target（ドロップで追加 →「変更する」で適用）", Dock = DockStyle.Fill };
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(6) };
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         group.Controls.Add(layout);
 
         var dropLabel = new Label
         {
-            Text = "書き換えたいファイルをここにドロップ（複数・フォルダ可）",
+            Text = "書き換えたいファイルをここにドロップ（複数・フォルダ可）。下の一覧に追加されます",
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleCenter,
             ForeColor = Color.Gray,
@@ -158,11 +181,72 @@ public sealed class MainForm : Form
         WireDrop(dropLabel, OnTargetDrop);
         layout.Controls.Add(dropPanel, 0, 0);
 
-        _log.Dock = DockStyle.Fill;
-        _log.HorizontalScrollbar = true;
-        _log.Margin = new Padding(0, 6, 0, 0);
-        layout.Controls.Add(_log, 0, 1);
+        var buttonRow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0, 6, 0, 6) };
+        _applyButton.Text = "変更する";
+        _applyButton.Width = 160;
+        _applyButton.Height = 32;
+        _applyButton.Enabled = false;
+        _applyButton.Click += (_, _) => OnApply();
+        buttonRow.Controls.Add(_applyButton);
+        _clearButton.Text = "一覧をクリア";
+        _clearButton.AutoSize = true;
+        _clearButton.Height = 32;
+        _clearButton.Click += (_, _) => OnClearTargets();
+        buttonRow.Controls.Add(_clearButton);
+        layout.Controls.Add(buttonRow, 0, 1);
+
+        BuildGrid();
+        layout.Controls.Add(_grid, 0, 2);
         return group;
+    }
+
+    private void BuildGrid()
+    {
+        _grid.Dock = DockStyle.Fill;
+        _grid.ReadOnly = true;
+        _grid.AllowUserToAddRows = false;
+        _grid.AllowUserToDeleteRows = false;
+        _grid.AllowUserToResizeRows = false;
+        _grid.RowHeadersVisible = false;
+        _grid.MultiSelect = false;
+        _grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+        _grid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.AllCells;
+        _grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
+        _grid.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
+        _grid.DefaultCellStyle.Alignment = DataGridViewContentAlignment.TopLeft;
+
+        _grid.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            Name = "colName",
+            HeaderText = "ファイル名",
+            AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
+            MinimumWidth = 160,
+        });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            Name = "colCreation",
+            HeaderText = "作成日時",
+            Width = 175,
+        });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            Name = "colWrite",
+            HeaderText = "更新日時",
+            Width = 175,
+        });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            Name = "colAccess",
+            HeaderText = "アクセス日時",
+            Width = 175,
+            Visible = false,
+        });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            Name = "colState",
+            HeaderText = "状態",
+            Width = 110,
+        });
     }
 
     private FlowLayoutPanel BuildFooter()
@@ -196,6 +280,7 @@ public sealed class MainForm : Form
         radio.Checked = true;
         _updating = false;
         _picker.Enabled = CurrentMode != BaseMode.Individual;
+        UpdateAccessColumnVisibility();
     }
 
     private void SaveSettings()
@@ -211,6 +296,12 @@ public sealed class MainForm : Form
         _radioCreation.Checked ? BaseMode.FromCreation :
         _radioIndividual.Checked ? BaseMode.Individual :
         BaseMode.FromLastWrite;
+
+    private void UpdateAccessColumnVisibility()
+    {
+        if (_grid.Columns["colAccess"] is { } col)
+            col.Visible = _chkAccess.Checked;
+    }
 
     // ---------- D&D ----------
 
@@ -233,7 +324,7 @@ public sealed class MainForm : Form
         string path = paths[0];
         if (Directory.Exists(path))
         {
-            Log("Source にはフォルダではなくファイルを指定してください");
+            SetStatus("Source にはフォルダではなくファイルを指定してください");
             return;
         }
         if (!File.Exists(path)) return;
@@ -244,40 +335,92 @@ public sealed class MainForm : Form
         }
         catch (Exception ex)
         {
-            Log($"基準を読み取れませんでした: {Path.GetFileName(path)} - {ex.Message}");
+            SetStatus($"基準を読み取れませんでした: {Path.GetFileName(path)} - {ex.Message}");
             return;
         }
 
         _nameText.Text = Path.GetFileName(path);
         _sourceInfo.Text =
-            $"{Path.GetFileName(path)}  作成 {_sourceTimes.Creation.ToString(TimeFormat)} / 更新 {_sourceTimes.LastWrite.ToString(TimeFormat)}";
+            $"{Path.GetFileName(path)}  作成 {_sourceTimes.Creation.ToString(TimeFormat)} / " +
+            $"更新 {_sourceTimes.LastWrite.ToString(TimeFormat)} / " +
+            $"アクセス {_sourceTimes.LastAccess.ToString(TimeFormat)}";
         RefreshBaseFromSource();
-        Log($"基準をセット: {Path.GetFileName(path)}");
+        SetStatus($"基準をセット: {Path.GetFileName(path)}");
     }
 
+    /// <summary>ドロップされたファイルを一覧に追加する（この時点では変更しない）。</summary>
     private void OnTargetDrop(string[] paths)
     {
+        var files = TargetExpander.Expand(paths);
+        if (files.Count == 0)
+        {
+            SetStatus("対象ファイルがありません");
+            return;
+        }
+
+        int added = 0, skipped = 0, unreadable = 0;
+        foreach (var file in files)
+        {
+            if (_targets.Any(t => string.Equals(t.Path, file, StringComparison.OrdinalIgnoreCase)))
+            {
+                skipped++;
+                continue;
+            }
+            FileTimes times;
+            try
+            {
+                times = FileTimes.Read(file);
+            }
+            catch
+            {
+                unreadable++;
+                continue;
+            }
+
+            int index = _grid.Rows.Add(
+                Path.GetFileName(file),
+                times.Creation.ToString(TimeFormat),
+                times.LastWrite.ToString(TimeFormat),
+                times.LastAccess.ToString(TimeFormat),
+                "変更待ち");
+            var row = _grid.Rows[index];
+            row.Cells["colName"].ToolTipText = file;
+            _targets.Add(new TargetRow(file, times, row));
+            added++;
+        }
+
+        UpdateApplyButton();
+        var parts = new List<string> { $"{added} 件を一覧に追加" };
+        if (skipped > 0) parts.Add($"重複 {skipped} 件を除外");
+        if (unreadable > 0) parts.Add($"読めないファイル {unreadable} 件を除外");
+        SetStatus(string.Join(" / ", parts));
+    }
+
+    // ---------- 適用 ----------
+
+    private void OnApply()
+    {
+        var pending = _targets.Where(t => !t.Applied).ToList();
+        if (pending.Count == 0)
+        {
+            SetStatus("変更待ちのファイルがありません");
+            return;
+        }
+
         var mode = CurrentMode;
         if (mode == BaseMode.Individual && _sourceTimes == null)
         {
-            Log("先に Source へ元ファイルをドロップしてください");
+            SetStatus("先に Source へ元ファイルをドロップしてください");
             return;
         }
         if (mode != BaseMode.Individual && !_baseSet)
         {
-            Log("先に基準日時をセットしてください（Source へドロップ、またはファイル名から抽出）");
+            SetStatus("先に基準日時をセットしてください（Source へドロップ、またはファイル名から抽出）");
             return;
         }
         if (!_chkCreation.Checked && !_chkWrite.Checked && !_chkAccess.Checked)
         {
-            Log("変更する項目が選択されていません");
-            return;
-        }
-
-        var files = TargetExpander.Expand(paths);
-        if (files.Count == 0)
-        {
-            Log("対象ファイルがありません");
+            SetStatus("変更する項目が選択されていません");
             return;
         }
 
@@ -286,29 +429,61 @@ public sealed class MainForm : Form
 
         var records = new List<StampRecord>();
         int ok = 0, ng = 0;
-        foreach (var file in files)
+        foreach (var target in pending)
         {
-            var record = TimestampApplier.Apply(file, plan);
+            var record = TimestampApplier.Apply(target.Path, plan);
             records.Add(record);
-            if (record.Success) { ok++; Log(FormatApplied(record, plan)); }
-            else { ng++; Log($"{Path.GetFileName(file)}: エラー - {record.Error}"); }
+            if (record.Success && record.After != null)
+            {
+                ok++;
+                target.Applied = true;
+                target.Before = record.Before;
+                ShowApplied(target, record, plan);
+            }
+            else
+            {
+                ng++;
+                target.GridRow.Cells["colState"].Value = $"エラー: {record.Error}";
+            }
         }
 
         _undo.SetBatch(records);
         _undoButton.Enabled = _undo.CanUndo;
-        _status.Text = $"{ok} 件適用" + (ng > 0 ? $" / {ng} 件エラー" : "");
+        UpdateApplyButton();
+        SetStatus($"{ok} 件変更" + (ng > 0 ? $" / {ng} 件エラー" : ""));
     }
 
-    private static string FormatApplied(StampRecord record, ApplyPlan plan)
+    /// <summary>変更前 → 変更後を一覧に表示する。</summary>
+    private static void ShowApplied(TargetRow target, StampRecord record, ApplyPlan plan)
     {
-        var parts = new List<string>();
-        if (plan.SetCreation && record.After != null)
-            parts.Add($"作成 {record.Before.Creation.ToString(TimeFormat)} → {record.After.Creation.ToString(TimeFormat)}");
-        if (plan.SetLastWrite && record.After != null)
-            parts.Add($"更新 {record.Before.LastWrite.ToString(TimeFormat)} → {record.After.LastWrite.ToString(TimeFormat)}");
-        if (plan.SetLastAccess && record.After != null)
-            parts.Add($"アクセス {record.Before.LastAccess.ToString(TimeFormat)} → {record.After.LastAccess.ToString(TimeFormat)}");
-        return $"{Path.GetFileName(record.Path)}: " + string.Join(" / ", parts);
+        var after = record.After!;
+        target.GridRow.Cells["colCreation"].Value =
+            FormatChange(record.Before.Creation, after.Creation, plan.SetCreation);
+        target.GridRow.Cells["colWrite"].Value =
+            FormatChange(record.Before.LastWrite, after.LastWrite, plan.SetLastWrite);
+        target.GridRow.Cells["colAccess"].Value =
+            FormatChange(record.Before.LastAccess, after.LastAccess, plan.SetLastAccess);
+        target.GridRow.Cells["colState"].Value = "変更済み";
+    }
+
+    private static string FormatChange(DateTime before, DateTime after, bool changed)
+    {
+        return changed && before != after
+            ? $"{before.ToString(TimeFormat)}\n→ {after.ToString(TimeFormat)}"
+            : before.ToString(TimeFormat);
+    }
+
+    private void OnClearTargets()
+    {
+        _targets.Clear();
+        _grid.Rows.Clear();
+        UpdateApplyButton();
+        SetStatus("一覧をクリアしました");
+    }
+
+    private void UpdateApplyButton()
+    {
+        _applyButton.Enabled = _targets.Any(t => !t.Applied);
     }
 
     // ---------- 基準日時の操作 ----------
@@ -335,7 +510,7 @@ public sealed class MainForm : Form
     {
         if (!FilenameDateParser.TryParse(_nameText.Text, out var dt))
         {
-            Log("ファイル名から日時を抽出できませんでした");
+            SetStatus("ファイル名から日時を抽出できませんでした");
             return;
         }
         _updating = true;
@@ -344,7 +519,7 @@ public sealed class MainForm : Form
         _picker.Value = ClampForPicker(dt);
         _updating = false;
         _baseSet = true;
-        Log($"ファイル名から基準をセット: {dt.ToString(TimeFormat)}");
+        SetStatus($"ファイル名から基準をセット: {dt.ToString(TimeFormat)}");
     }
 
     /// <summary>DateTimePicker の範囲（1753年〜）に収まらない古い時刻を丸める。</summary>
@@ -355,7 +530,7 @@ public sealed class MainForm : Form
         return dt < min ? min : dt > max ? max : dt;
     }
 
-    // ---------- Undo / ログ ----------
+    // ---------- Undo / 状態表示 ----------
 
     private void OnUndo()
     {
@@ -363,16 +538,36 @@ public sealed class MainForm : Form
         int ok = 0, ng = 0;
         foreach (var (path, error) in _undo.Undo())
         {
-            if (error == null) { ok++; Log($"元に戻しました: {Path.GetFileName(path)}"); }
-            else { ng++; Log($"戻せませんでした: {Path.GetFileName(path)} - {error}"); }
+            var target = _targets.FirstOrDefault(
+                t => string.Equals(t.Path, path, StringComparison.OrdinalIgnoreCase));
+            if (error == null)
+            {
+                ok++;
+                if (target != null)
+                {
+                    // 戻した後の現在値を読み直して一覧に反映し、変更待ちに戻す
+                    try { target.Before = FileTimes.Read(path); } catch { /* 表示は元のまま */ }
+                    target.Applied = false;
+                    target.GridRow.Cells["colCreation"].Value = target.Before.Creation.ToString(TimeFormat);
+                    target.GridRow.Cells["colWrite"].Value = target.Before.LastWrite.ToString(TimeFormat);
+                    target.GridRow.Cells["colAccess"].Value = target.Before.LastAccess.ToString(TimeFormat);
+                    target.GridRow.Cells["colState"].Value = "変更待ち（Undo済み）";
+                }
+            }
+            else
+            {
+                ng++;
+                if (target != null)
+                    target.GridRow.Cells["colState"].Value = $"戻せませんでした: {error}";
+            }
         }
         _undoButton.Enabled = false;
-        _status.Text = $"Undo: {ok} 件復元" + (ng > 0 ? $" / {ng} 件エラー" : "");
+        UpdateApplyButton();
+        SetStatus($"Undo: {ok} 件復元" + (ng > 0 ? $" / {ng} 件エラー" : ""));
     }
 
-    private void Log(string message)
+    private void SetStatus(string message)
     {
-        _log.Items.Add(message);
-        _log.TopIndex = _log.Items.Count - 1;
+        _status.Text = message;
     }
 }
