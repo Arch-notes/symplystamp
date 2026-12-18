@@ -49,7 +49,7 @@ public sealed class MainForm : Form
         public DataGridViewRow GridRow { get; }
     }
 
-    public MainForm()
+    public MainForm(string[]? args = null)
     {
         Text = "SymplyStamp";
         ClientSize = new Size(780, 720);
@@ -59,6 +59,32 @@ public sealed class MainForm : Form
         BuildLayout();
         LoadSettings();
         FormClosing += (_, _) => SaveSettings();
+        if (args is { Length: > 0 })
+            ApplyStartupArgs(args);
+    }
+
+    /// <summary>
+    /// コマンドライン引数を画面へ反映する。
+    /// --source &lt;path&gt; は Source へのドロップ、--from-name &lt;name&gt; は
+    /// ファイル名からの日時抽出、その他のパスは Target 一覧への追加として扱う。
+    /// </summary>
+    private void ApplyStartupArgs(string[] args)
+    {
+        var targets = new List<string>();
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--source" && i + 1 < args.Length)
+                OnSourceDrop(new[] { args[++i] });
+            else if (args[i] == "--from-name" && i + 1 < args.Length)
+            {
+                _nameText.Text = args[++i];
+                OnExtractFromName();
+            }
+            else
+                targets.Add(args[i]);
+        }
+        if (targets.Count > 0)
+            OnTargetDrop(targets.ToArray());
     }
 
     // ---------- レイアウト ----------
@@ -519,6 +545,7 @@ public sealed class MainForm : Form
         _picker.Value = ClampForPicker(dt);
         _updating = false;
         _baseSet = true;
+        _sourceInfo.Text = $"ファイル名から抽出: {dt.ToString(TimeFormat)}";
         SetStatus($"ファイル名から基準をセット: {dt.ToString(TimeFormat)}");
     }
 

@@ -19,11 +19,18 @@ Symply シリーズ4作目（SymplyDiff / SymplyCopy / SymplySum に続く）。
    - 失敗したファイルは一覧の状態欄に理由が出て、残りの処理は続く。
 3. 間違えたら **「直前の操作を元に戻す (Undo)」** で、直前のバッチ分を元のタイムスタンプへ復元できる。
 
+## コマンドライン引数（任意）
+
+- `SymplyStamp.exe <ファイル...>` … 対象ファイル／フォルダを Target 一覧に追加して起動
+- `--source <パス>` … 元ファイルを Source へドロップしたのと同じ状態で起動
+- `--from-name <ファイル名>` … ファイル名から基準日時を抽出して起動
+
 ## 動作環境・配布
 
 - Windows 10 / 11、.NET Framework 4.8（OS 標準搭載、追加インストール不要）
 - 配布物は `SymplyStamp.exe` + `SymplyStamp.Core.dll`。レジストリは使わない。
   設定は exe と同じフォルダの `SymplyStamp.settings.json` に保存される（ポータブル動作）。
+  Microsoft Store 版では `%LOCALAPPDATA%\SymplyStamp\` に保存される。
 
 ## ビルド
 

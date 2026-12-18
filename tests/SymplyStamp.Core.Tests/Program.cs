@@ -116,5 +116,31 @@ finally
     try { Directory.Delete(tmp, recursive: true); } catch { }
 }
 
+// ---- StampSettings の保存先解決 ----
+Eq(Path.Combine(@"C:\app", "SymplyStamp.settings.json"),
+    StampSettings.ResolveSettingsPath(false, @"C:\app", @"C:\Users\someone\AppData\Local"),
+    "settings path: unpackaged -> exe folder");
+Eq(Path.Combine(@"C:\Users\someone\AppData\Local", "SymplyStamp", "SymplyStamp.settings.json"),
+    StampSettings.ResolveSettingsPath(true, @"C:\app", @"C:\Users\someone\AppData\Local"),
+    "settings path: packaged -> LocalAppData");
+Eq(Path.Combine(@"C:\app", "SymplyStamp.settings.json"),
+    StampSettings.ResolveSettingsPath(true, @"C:\app", ""),
+    "settings path: packaged without LocalAppData -> exe folder");
+
+// Save は保存先フォルダが無ければ作る（Store 版の初回保存）
+string settingsTmp = Path.Combine(Path.GetTempPath(), "symplystamp-settings-" + Guid.NewGuid().ToString("N"));
+try
+{
+    string nested = Path.Combine(settingsTmp, "SymplyStamp", "SymplyStamp.settings.json");
+    new StampSettings { SetLastAccess = true, BaseModeValue = 2 }.Save(nested);
+    Check(File.Exists(nested), "settings save creates directory");
+    var loaded = StampSettings.Load(nested);
+    Check(loaded.SetLastAccess && loaded.BaseModeValue == 2, "settings roundtrip");
+}
+finally
+{
+    try { Directory.Delete(settingsTmp, recursive: true); } catch { }
+}
+
 Console.WriteLine($"passed={passed} failed={failed}");
 return failed == 0 ? 0 : 1;
