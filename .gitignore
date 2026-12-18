@@ -3,3 +3,4 @@ obj/
 publish-folder/
 *.user
 .vs/
+out/

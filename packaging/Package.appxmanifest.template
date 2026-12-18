@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SymplyStamp の MSIX マニフェスト雛形。
+  __IDENTITY_NAME__ / __PUBLISHER__ / __PUBLISHER_DISPLAY_NAME__ の3つは、
+  Partner Center でアプリ名を予約したあと「アプリ ID」画面に表示される値を
+  一字一句そのまま転記し、Package.appxmanifest として確定する
+  （特に Publisher は CN= で始まる文字列）。
+  Version は提出のたびに上げる（初回提出は 1.0.0.0 を予定）。
+  DisplayName は予約した Store 名に合わせる（「SymplyStamp」単独が取れない
+  場合は「SymplyStamp タイムスタンプ変更ツール」を想定）。
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap rescap">
+
+  <Identity
+    Name="__IDENTITY_NAME__"
+    Publisher="__PUBLISHER__"
+    Version="1.0.0.0" />
+
+  <Properties>
+    <DisplayName>SymplyStamp タイムスタンプ変更ツール</DisplayName>
+    <PublisherDisplayName>__PUBLISHER_DISPLAY_NAME__</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="ja-JP" />
+  </Resources>
+
+  <Applications>
+    <Application Id="App"
+      Executable="SymplyStamp.exe"
+      EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="SymplyStamp タイムスタンプ変更ツール"
+        Description="タイムスタンプ変更ツール"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile
+          Wide310x150Logo="Assets\Wide310x150Logo.png"
+          Square71x71Logo="Assets\Square71x71Logo.png"
+          Square310x310Logo="Assets\Square310x310Logo.png" />
+      </uap:VisualElements>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <!-- デスクトップアプリ（完全信頼）として実行するために必須 -->
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>
