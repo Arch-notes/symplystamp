@@ -1,3 +1,4 @@
+using System.Reflection;
 using SymplyStamp.Core;
 
 namespace SymplyStamp;
@@ -56,11 +57,20 @@ public sealed class MainForm : Form
         MinimumSize = new Size(660, 580);
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = new Font("Yu Gothic UI", 9f);
+        Icon = LoadAppIcon();
         BuildLayout();
         LoadSettings();
         FormClosing += (_, _) => SaveSettings();
         if (args is { Length: > 0 })
             ApplyStartupArgs(args);
+    }
+
+    /// <summary>埋め込みリソースの app.ico をフォームアイコンとして読み込む。</summary>
+    private static Icon? LoadAppIcon()
+    {
+        using var stream = Assembly.GetExecutingAssembly()
+            .GetManifestResourceStream("SymplyStamp.app.ico");
+        return stream is null ? null : new Icon(stream);
     }
 
     /// <summary>

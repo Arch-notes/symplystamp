@@ -10,10 +10,16 @@
     <RootNamespace>SymplyStamp</RootNamespace>
     <AssemblyName>SymplyStamp</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>app.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\SymplyStamp.Core\SymplyStamp.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- フォームのタイトルバー用に埋め込む -->
+    <EmbeddedResource Include="app.ico" />
   </ItemGroup>
 
 </Project>
