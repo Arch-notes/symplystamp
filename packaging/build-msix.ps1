@@ -32,7 +32,7 @@ $stageDir = Join-Path $workDir 'staging'
 # マニフェストからバージョンと Publisher を読む（成果物のファイル名と証明書の Subject に使う）
 $manifestPath = Join-Path $packagingDir 'Package.appxmanifest'
 if (-not (Test-Path $manifestPath)) {
-    throw 'packaging/Package.appxmanifest がありません。Partner Center で名前を予約し、Identity 3値を転記して確定してください（雛形は Package.appxmanifest.template）。'
+    throw 'packaging/Package.appxmanifest がありません。'
 }
 if (-not (Test-Path (Join-Path $packagingDir 'Assets'))) {
     throw 'packaging/Assets がありません。アイコン承認後にタイル画像一式を生成して配置してください。'

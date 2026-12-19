@@ -40,6 +40,26 @@ jobs:
           Stop-Process -Id $p.Id -Force
           Write-Host 'smoke test passed: app stayed alive for 10s'
 
+  package:
+    # Microsoft Store 提出用 .msixupload を作る（packaging/build-msix.ps1）。
+    # Identity は 2026-12-19 の名前予約で確定済み（Package.appxmanifest 参照）。
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Build MSIX package (.msixupload)
+        shell: pwsh
+        run: ./packaging/build-msix.ps1
+      - name: Upload .msixupload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: symplystamp-msixupload
+          path: packaging/out/*.msixupload
+          retention-days: 30
+          if-no-files-found: error
+
   screenshots:
     # Store 提出用スクリーンショットをランナー上で撮影する（tools/ScreenshotTool）。
     # ユーザーの PC では撮らない（パス等から個人が特定され得るため）。
